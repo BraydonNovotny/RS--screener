@@ -1,5 +1,5 @@
 {
-  "last_updated": "2026-12-02T21:11:08.439Z",
+  "last_updated": "2026-12-03T00:04:54.346Z",
   "tiers": {
     "HUGE": [
       "NVDA",
@@ -41,8 +41,8 @@
       "MCHP",
       "RKLB",
       "NKE",
-      "FCX",
       "HPE",
+      "FCX",
       "BSX",
       "ON",
       "AAOI",
@@ -142,8 +142,8 @@
     "MCHP",
     "RKLB",
     "NKE",
-    "FCX",
     "HPE",
+    "FCX",
     "BSX",
     "ON",
     "AAOI",
