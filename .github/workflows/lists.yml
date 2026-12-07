@@ -1,0 +1,44 @@
+name: Build lists page
+
+# Rebuilds https://braydonnovotny.github.io/RS--screener/lists/ with no TradingView and no PC:
+# TV public scanner (screen membership) + Yahoo Finance (prices, ADR, bands, RS score). Self-gating: no-ops unless a settled
+# trading session is unpublished. Triggered by update.yml (driven by cron-job.org every 30 min) when due, plus the backup cron below.
+on:
+  schedule:
+    - cron: '20 22,23 * * 1-5'
+    - cron: '20 0,1,2 * * 2-6'
+    - cron: '20 16 * * 6,0,1'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: rebuild even if this session is already published
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lists-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build lists
+        run: node scripts/run_lists.js ${{ inputs.force && '--force' || '' }}
+      - name: Commit and push if changed
+        run: |
+          git config user.name "rs-screener-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add lists rs_universe.json
+          git diff --cached --quiet && echo "No changes to commit." && exit 0
+          git commit -m "Daily screener lists (auto)"
+          for i in 1 2 3; do git pull --rebase origin main && git push && exit 0; sleep 5; done
+          exit 1

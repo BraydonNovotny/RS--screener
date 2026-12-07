@@ -30,6 +30,11 @@ jobs:
       - name: Run scan + rebuild
         run: node scripts/run.js
 
+      - name: Kick off /lists/ build if a settled session is unpublished
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/lists_due.js && gh workflow run lists.yml || true
+
       - name: Commit and push if changed
         run: |
           git config user.name "rs-screener-bot"
