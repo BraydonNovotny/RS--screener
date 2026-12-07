@@ -125,7 +125,7 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
 
   // ---- apply the 8 screens ----
   const passes = (spec, r, y) => {
-    const c = r.close; if (!(c >= spec.price)) return false;
+    const c = y[y.length - 1].c; if (!(c >= spec.price)) return false; // session close from Yahoo (scanner close can include pre-market)
     if (spec.adrPct != null && !(mean(y.slice(-14).map((b) => b.h - b.l)) / y[y.length - 1].c * 100 >= spec.adrPct)) return false;
     if (spec.vol10D != null && !(mean(y.slice(-10).map((b) => b.v)) > spec.vol10D)) return false;
     if (spec.vol30D != null && !(mean(y.slice(-30).map((b) => b.v)) > spec.vol30D)) return false;
