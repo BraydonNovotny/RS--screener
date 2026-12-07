@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: rs-screener-update
@@ -33,7 +34,7 @@ jobs:
       - name: Kick off /lists/ build if a settled session is unpublished
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/lists_due.js && gh workflow run lists.yml || true
+        run: node scripts/lists_due.js && gh workflow run lists.yml || echo "lists not due or dispatch failed"
 
       - name: Commit and push if changed
         run: |
@@ -41,4 +42,4 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add data.json index.html
           git diff --cached --quiet && echo "No changes to commit." || git commit -m "Auto-update RS screener data"
-          git push
+          git pull --rebase origin main && git push
