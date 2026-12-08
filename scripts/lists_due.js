@@ -5,7 +5,7 @@ const today = `${p.year}-${p.month}-${p.day}`; const hour = (+p.hour % 24) + +p.
 const rd = (f) => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'lists', f), 'utf8')); } catch (e) { return {}; } };
 let d = new Date(today + 'T12:00:00Z');
 const wk = (x) => ![0, 6].includes(x.getUTCDay());
-if (!(wk(d) && hour >= 14.5)) { do { d = new Date(d.getTime() - 86400000); } while (!wk(d)); } // most recent weekday session that should be final
+if (!(wk(d) && hour >= 13.5)) { do { d = new Date(d.getTime() - 86400000); } while (!wk(d)); } // most recent weekday session that should be final
 const expected = d.toISOString().slice(0, 10);
 const data = rd('data.json'), st = rd('state.json');
 const due = !(data.session >= expected) && st.settledCheck !== today;

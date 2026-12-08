@@ -12,7 +12,7 @@ const SCREENS = require('./screens.json');
 const REPO = path.join(__dirname, '..');
 const OUT_DIR = path.join(REPO, 'lists');
 const NEAR_ADR = 0.5;
-const SETTLE_PT = 14.5; // decimal PT hour after which today's daily bar is treated as final
+const SETTLE_PT = 13.5; // decimal PT hour after which today's daily bar is treated as final
 // ladder percentile positions (fit to 24 days of real TradingView RS values; see rsx/fit*.js). Level order: 99,90,70,50,30,10,1
 const LADDER_Q = [98.55, 87.13, 62.63, 43.5, 24.3, 6.2, 1.35];
 const GROUPS = { huge: ['Huge companys'], big: ['BIG movers'], ll: ['LIQUID LEADERS (normal)', 'LIQUID LEADERS 2', 'LIQUID LEADERS 3', 'LIQUID LEADERS 4', 'LIQUID LEADERS 5', 'Liquid Leaders 6'] };
@@ -171,6 +171,6 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(OUT_DIR, 'index.html'), render(lists, updated, NEAR_ADR));
   fs.writeFileSync(path.join(OUT_DIR, 'data.json'), JSON.stringify({ updated, session: D, ladder, source: 'github-actions: yahoo + tv scanner', lists }, null, 1));
-  fs.writeFileSync(path.join(OUT_DIR, 'state.json'), JSON.stringify({ settledCheck: now.date, session: D }));
+  if (!isWeekday || now.hour >= SETTLE_PT) fs.writeFileSync(path.join(OUT_DIR, 'state.json'), JSON.stringify({ settledCheck: now.date, session: D })); else fs.writeFileSync(path.join(OUT_DIR, 'state.json'), JSON.stringify({ session: D }));
   log(`built ${D}: huge ${lists.huge.length} big ${lists.big.length} ll ${lists.ll.length} top ${lists.top.length} band ${lists.band.length} near ${lists.near.length}`);
 })().catch((e) => { console.error('FAILED: ' + e.stack); process.exit(1); });
