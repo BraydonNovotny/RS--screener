@@ -70,7 +70,10 @@ async function pool(items, n, fn) {
 }
 
 // ---------- RS rating (port of the Pine indicator) ----------
-function wScore(cl) { const n = cl.length, c = cl[n - 1]; const g = (k) => (n - 1 - k >= 0 ? cl[n - 1 - k] : cl[0]); return 0.4 * c / g(63) + 0.2 * c / g(126) + 0.2 * c / g(189) + 0.2 * c / g(252); }
+// TradingView's RS indicator measures depositary receipts (type 'dr': TSM, PDD, BABA, BIDU, TM, NIO, NVO ...) against an S&P series
+// whose lookbacks are one bar further back (verified against the live indicator: matches to 0.05 raw-score points). ASML/ARM are the exceptions.
+const DR_NO_SHIFT = new Set(['ASML', 'ARM']);
+function wScore(cl, shift = 0) { const n = cl.length, c = cl[n - 1]; const g = (k) => (n - 1 - k - shift >= 0 ? cl[n - 1 - k - shift] : cl[0]); return 0.4 * c / g(63) + 0.2 * c / g(126) + 0.2 * c / g(189) + 0.2 * c / g(252); }
 function fAttr(score, tall, small, rUp, rDn, weight) {
   let sum = score + (score - small) * weight; if (sum > tall - 1) sum = tall - 1;
   const k1 = small / rDn, k2 = (tall - 1) / rUp, k3 = (k1 - k2) / (tall - 1 - small);
@@ -108,7 +111,7 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
   const perScreen = {};
   for (const [cat, names] of Object.entries(GROUPS)) for (const n of names) {
     const spec = SCREENS[n];
-    const rows = await scan({ filter: [{ left: 'close', operation: 'egreater', right: spec.price * 0.9 }], symbols: { query: { types: [] }, tickers: [], symbolset: spec.index } }, ['name', 'close', 'EMA50', 'EMA200']);
+    const rows = await scan({ filter: [{ left: 'close', operation: 'egreater', right: spec.price * 0.9 }], symbols: { query: { types: [] }, tickers: [], symbolset: spec.index } }, ['name', 'close', 'EMA50', 'EMA200', 'type']);
     perScreen[n] = rows; for (const r of rows) cand[r.t] = cand[r.t] || r;
     log(`${n}: ${rows.length} index-members above price floor`);
   }
@@ -124,7 +127,7 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
   const upTo = (b) => { let n = b.length; while (n > 0 && b[n - 1].d > D) n--; return b.slice(0, n); };
 
   // ---- scores + ladder ----
-  const wI = wScore(spx.map((b) => b.c));
+  const wI = wScore(spx.map((b) => b.c)); const wI1 = wScore(spx.map((b) => b.c), 1);
   const score = {}; const series = {};
   for (const [t, b0] of Object.entries(bars)) { const b = upTo(b0); if (b.length < 30 || b[b.length - 1].d !== D) continue; series[t] = b; score[t] = wScore(b.map((x) => x.c)) / wI * 100; }
   let ladder; const sc = Object.values(score).sort((a, b) => a - b);
@@ -159,7 +162,8 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
     const cl = last.c, lo = last.l, hi = last.h;
     const c20 = y.slice(-20).map((b) => b.c); const m = mean(c20); const sd = Math.sqrt(c20.reduce((a, x) => a + (x - m) ** 2, 0) / 20); const lw = m - 2 * sd, up = m + 2 * sd;
     const rg = []; for (let i = n - 2; i >= 0 && rg.length < 14; i--) rg.push(y[i].h - y[i].l); const adr = rg.length === 14 ? mean(rg) : NaN;
-    const rs = Math.round(rating(score[r.t], ladder));
+    const sc = (r.type === 'dr' && !DR_NO_SHIFT.has(r.t)) ? score[r.t] * wI / wI1 : score[r.t];
+    const rs = Math.round(rating(sc, ladder));
     return { sym: r.sym, t: r.t, cat, rs, lo, cl, lw, hi, up, adr, uadr: (cl - up) / adr, pct: (cl - lw) / lw * 100, dadr: (cl - lw) / adr, ok: [cl, lw, rs].every(Number.isFinite) };
   };
   const rows = [...cats.huge.map(rowFor('huge')), ...cats.big.map(rowFor('big')), ...cats.ll.map(rowFor('ll'))];
