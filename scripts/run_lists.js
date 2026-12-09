@@ -54,6 +54,16 @@ async function yahoo(t, range) {
   q.timestamp.forEach((ts, i) => { if (x.close[i] != null && x.high[i] != null && x.low[i] != null) bars.push({ d: new Date(ts * 1000).toISOString().slice(0, 10), h: x.high[i], l: x.low[i], c: x.close[i], v: x.volume[i] || 0 }); });
   return bars;
 }
+// The real 7-level ladder (99/90/70/50/30/10/1) that the TradingView RS indicator reads: 7 distinct values in Fred6725/rs-log RSRATING.csv
+async function fredLadder() {
+  try {
+    const r = await fetch('https://raw.githubusercontent.com/Fred6725/rs-log/main/output/RSRATING.csv?t=' + Date.now());
+    if (!r.ok) return null;
+    const v = []; for (const line of (await r.text()).split('\n')) { const x = parseFloat(line.split(',')[4]); if (x > 0 && !v.includes(x)) v.push(x); }
+    const l = v.slice(-7); // newest 7 distinct
+    return l.length === 7 && l.every((x, i) => i === 0 || x < l[i - 1]) ? l : null;
+  } catch (e) { return null; }
+}
 async function pool(items, n, fn) {
   let i = 0, done = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const it = items[i++]; try { await fn(it); } catch (e) { /* counted as missing */ } if (++done % 1000 === 0) log(`  ${done}/${items.length}`); } }));
@@ -118,10 +128,13 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
   const score = {}; const series = {};
   for (const [t, b0] of Object.entries(bars)) { const b = upTo(b0); if (b.length < 30 || b[b.length - 1].d !== D) continue; series[t] = b; score[t] = wScore(b.map((x) => x.c)) / wI * 100; }
   let ladder; const sc = Object.values(score).sort((a, b) => a - b);
-  if (sc.length >= 3500) ladder = quantiles(sc, LADDER_Q);
+  let lsrc = 'fred'; ladder = await fredLadder();
+  if (!ladder) { lsrc = 'estimated'; log('WARNING real ladder unavailable - falling back'); }
+  if (ladder) { /* real RS ladder from Fred6725/rs-log (same source the TradingView RS indicator reads) */ }
+  else if (sc.length >= 3500) ladder = quantiles(sc, LADDER_Q);
   else if (prev.ladder && prev.ladder.length === 7) { ladder = prev.ladder; log(`WARNING only ${sc.length} scored tickers - reusing previous ladder`); }
   else throw new Error(`only ${sc.length} scored tickers and no previous ladder`);
-  log(`scored ${sc.length}; ladder ${ladder.map((x) => x.toFixed(1)).join('/')}`);
+  log(`ladder source ${lsrc}; scored ${sc.length}; ladder ${ladder.map((x) => x.toFixed(1)).join('/')}`);
 
   // ---- apply the 8 screens ----
   const passes = (spec, r, y) => {
