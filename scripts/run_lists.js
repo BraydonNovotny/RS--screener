@@ -51,7 +51,9 @@ async function yahoo(t, range) {
   const q = j && j.chart && j.chart.result && j.chart.result[0];
   if (!q || !q.timestamp) return null;
   const x = q.indicators.quote[0]; const bars = [];
-  q.timestamp.forEach((ts, i) => { if (x.close[i] != null && x.high[i] != null && x.low[i] != null) bars.push({ d: new Date(ts * 1000).toISOString().slice(0, 10), h: x.high[i], l: x.low[i], c: x.close[i], v: x.volume[i] || 0 }); });
+  const m = q.meta || {}; const last = q.timestamp.length - 1;
+  q.timestamp.forEach((ts, i) => { if (i === last && x.close[i] == null && m.regularMarketPrice != null && new Date(ts * 1000).toISOString().slice(0, 10) === new Date(m.regularMarketTime * 1000).toISOString().slice(0, 10)) { x.close[i] = m.regularMarketPrice; x.high[i] = m.regularMarketDayHigh != null ? m.regularMarketDayHigh : m.regularMarketPrice; x.low[i] = m.regularMarketDayLow != null ? m.regularMarketDayLow : m.regularMarketPrice; x.volume[i] = x.volume[i] || m.regularMarketVolume || 0; } // Yahoo leaves today's bar empty after hours - use the final quote
+    if (x.close[i] != null && x.high[i] != null && x.low[i] != null) bars.push({ d: new Date(ts * 1000).toISOString().slice(0, 10), h: x.high[i], l: x.low[i], c: x.close[i], v: x.volume[i] || 0 }); });
   return bars;
 }
 // The real 7-level ladder (99/90/70/50/30/10/1) that the TradingView RS indicator reads: 7 distinct values in Fred6725/rs-log RSRATING.csv
@@ -70,10 +72,7 @@ async function pool(items, n, fn) {
 }
 
 // ---------- RS rating (port of the Pine indicator) ----------
-// TradingView's RS indicator measures depositary receipts (type 'dr': TSM, PDD, BABA, BIDU, TM, NIO, NVO ...) against an S&P series
-// whose lookbacks are one bar further back (verified against the live indicator: matches to 0.05 raw-score points). ASML/ARM are the exceptions.
-const DR_NO_SHIFT = new Set(['ASML', 'ARM']);
-function wScore(cl, shift = 0) { const n = cl.length, c = cl[n - 1]; const g = (k) => (n - 1 - k - shift >= 0 ? cl[n - 1 - k - shift] : cl[0]); return 0.4 * c / g(63) + 0.2 * c / g(126) + 0.2 * c / g(189) + 0.2 * c / g(252); }
+function wScore(cl) { const n = cl.length, c = cl[n - 1]; const g = (k) => (n - 1 - k >= 0 ? cl[n - 1 - k] : cl[0]); return 0.4 * c / g(63) + 0.2 * c / g(126) + 0.2 * c / g(189) + 0.2 * c / g(252); }
 function fAttr(score, tall, small, rUp, rDn, weight) {
   let sum = score + (score - small) * weight; if (sum > tall - 1) sum = tall - 1;
   const k1 = small / rDn, k2 = (tall - 1) / rUp, k3 = (k1 - k2) / (tall - 1 - small);
@@ -111,7 +110,7 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
   const perScreen = {};
   for (const [cat, names] of Object.entries(GROUPS)) for (const n of names) {
     const spec = SCREENS[n];
-    const rows = await scan({ filter: [{ left: 'close', operation: 'egreater', right: spec.price * 0.9 }], symbols: { query: { types: [] }, tickers: [], symbolset: spec.index } }, ['name', 'close', 'EMA50', 'EMA200', 'type']);
+    const rows = await scan({ filter: [{ left: 'close', operation: 'egreater', right: spec.price * 0.9 }], symbols: { query: { types: [] }, tickers: [], symbolset: spec.index } }, ['name', 'close', 'EMA50', 'EMA200']);
     perScreen[n] = rows; for (const r of rows) cand[r.t] = cand[r.t] || r;
     log(`${n}: ${rows.length} index-members above price floor`);
   }
@@ -127,7 +126,9 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
   const upTo = (b) => { let n = b.length; while (n > 0 && b[n - 1].d > D) n--; return b.slice(0, n); };
 
   // ---- scores + ladder ----
-  const wI = wScore(spx.map((b) => b.c)); const wI1 = wScore(spx.map((b) => b.c), 1);
+  // TradingView's RS Hist indicator compares each stock (through session D) with the S&P as of the PREVIOUS session (its SP:SPX series is one bar behind
+  // outside the live session; verified on all five plots of KLAC and CSCO). Mirror that so the numbers match the chart.
+  const wI = wScore(spx.slice(0, -1).map((b) => b.c));
   const score = {}; const series = {};
   for (const [t, b0] of Object.entries(bars)) { const b = upTo(b0); if (b.length < 30 || b[b.length - 1].d !== D) continue; series[t] = b; score[t] = wScore(b.map((x) => x.c)) / wI * 100; }
   let ladder; const sc = Object.values(score).sort((a, b) => a - b);
@@ -162,8 +163,7 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
     const cl = last.c, lo = last.l, hi = last.h;
     const c20 = y.slice(-20).map((b) => b.c); const m = mean(c20); const sd = Math.sqrt(c20.reduce((a, x) => a + (x - m) ** 2, 0) / 20); const lw = m - 2 * sd, up = m + 2 * sd;
     const rg = []; for (let i = n - 2; i >= 0 && rg.length < 14; i--) rg.push(y[i].h - y[i].l); const adr = rg.length === 14 ? mean(rg) : NaN;
-    const sc = (r.type === 'dr' && !DR_NO_SHIFT.has(r.t)) ? score[r.t] * wI / wI1 : score[r.t];
-    const rs = Math.round(rating(sc, ladder));
+    const rs = Math.round(rating(score[r.t], ladder));
     return { sym: r.sym, t: r.t, cat, rs, lo, cl, lw, hi, up, adr, uadr: (cl - up) / adr, pct: (cl - lw) / lw * 100, dadr: (cl - lw) / adr, ok: [cl, lw, rs].every(Number.isFinite) };
   };
   const rows = [...cats.huge.map(rowFor('huge')), ...cats.big.map(rowFor('big')), ...cats.ll.map(rowFor('ll'))];
