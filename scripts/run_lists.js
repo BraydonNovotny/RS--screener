@@ -128,7 +128,7 @@ const quantiles = (sorted, qs) => qs.map((p) => { const k = p / 100 * (sorted.le
   // ---- scores + ladder ----
   // TradingView's RS Hist indicator compares each stock (through session D) with the S&P as of the PREVIOUS session (its SP:SPX series is one bar behind
   // outside the live session; verified on all five plots of KLAC and CSCO). Mirror that so the numbers match the chart.
-  const wI = wScore(spx.map((b) => b.c)); // same session D as the stock: TV RS Hist (blue plot) uses SP:SPX daily bar of the same date once final (SPCX 52 check 2026-12-15)
+  const wI = wScore(spx.slice(0, -1).map((b) => b.c)); // TV RS Hist blue plot divides by the S&P one session BEHIND the stock bar; checked 2026-12-17: 83/83 names matched TV raw score+rating with this lag (and KLAC/CSCO/RBLX on 12-16)
   const score = {}; const series = {};
   for (const [t, b0] of Object.entries(bars)) { const b = upTo(b0); if (b.length < 30 || b[b.length - 1].d !== D) continue; series[t] = b; score[t] = wScore(b.map((x) => x.c)) / wI * 100; }
   let ladder; const sc = Object.values(score).sort((a, b) => a - b);
